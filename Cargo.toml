@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/scene-contract", "crates/ag-xrui-schema", "crates/xr-agxrui-bridge"]
+resolver = "2"

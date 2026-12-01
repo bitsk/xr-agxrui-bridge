@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ag-xrui-v0.1.schema.json",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$"
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template",
+        "targets",
+        "pitch_deg",
+        "distance_m"
+      ],
+      "properties": {
+        "template": {
+          "enum": [
+            "cockpit_arc",
+            "side_by_side_compare",
+            "passthrough_hud",
+            "focus_reading"
+          ]
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "pitch_deg": {
+          "type": "number",
+          "minimum": -25,
+          "maximum": 10
+        },
+        "distance_m": {
+          "type": "number",
+          "minimum": 0.6
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "template": {
+                "const": "cockpit_arc"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "minItems": 3,
+                "maxItems": 3
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "template": {
+                "const": "side_by_side_compare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "template": {
+                "const": "passthrough_hud"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "template": {
+                "const": "focus_reading"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_DEIXIS_FRAME"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aether_theme",
+            "active_workspace",
+            "ray_targets",
+            "posture_state"
+          ],
+          "properties": {
+            "aether_theme": {
+              "$ref": "#/$defs/id"
+            },
+            "active_workspace": {
+              "$ref": "#/$defs/id"
+            },
+            "focused_target": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "surface_id",
+                    "app_id",
+                    "title",
+                    "focus_epoch",
+                    "has_app_ctl"
+                  ],
+                  "properties": {
+                    "surface_id": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "app_id": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "focus_epoch": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 18446744073709551615
+                    },
+                    "has_app_ctl": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ray_targets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pointer_id",
+                  "target_kind",
+                  "id",
+                  "local_px",
+                  "distance_m"
+                ],
+                "properties": {
+                  "pointer_id": {
+                    "enum": [
+                      "left",
+                      "right",
+                      "gaze"
+                    ]
+                  },
+                  "target_kind": {
+                    "enum": [
+                      "surface",
+                      "widget"
+                    ]
+                  },
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "local_px": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "distance_m": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "posture_state": {
+              "enum": [
+                "seated",
+                "standing",
+                "walking"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_LAYOUT_INTENT"
+        },
+        "payload": {
+          "$ref": "#/$defs/intent"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_SURFACE_UPSERT"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "surface_id",
+            "material",
+            "size_preset",
+            "widgets"
+          ],
+          "properties": {
+            "surface_id": {
+              "$ref": "#/$defs/id"
+            },
+            "material": {
+              "const": "lumen.mist_card"
+            },
+            "size_preset": {
+              "enum": [
+                "compact_pill",
+                "setting_card"
+              ]
+            },
+            "widgets": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "text"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "label"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "hit_deg"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "button"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "hit_deg": {
+                        "type": "number",
+                        "minimum": 2.2
+                      }
+                    }
+                  }
+                ]
+              },
+              "minItems": 1,
+              "contains": {
+                "properties": {
+                  "kind": {
+                    "const": "button"
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_THEME_SYNTHESIZE"
+        },
+        "payload": {
+          "$ref": "xr-aether-1.0.schema.json"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_PREVIEW_GHOST"
+        },
+        "payload": {
+          "$ref": "#/$defs/intent"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_TRUSTED_GATE"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "target"
+          ],
+          "properties": {
+            "action": {
+              "enum": [
+                "snapshot",
+                "read_clipboard",
+                "change_network",
+                "system_recovery",
+                "pair_device",
+                "send_file",
+                "microphone"
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_UNDO"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    }
+  ]
+}
