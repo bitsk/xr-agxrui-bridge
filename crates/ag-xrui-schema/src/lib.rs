@@ -2,9 +2,11 @@
 pub mod theme;
 use scene_contract::{cockpit, FieldOfView, Layout, Pose, Slot};
 use serde::{Deserialize, Serialize};
-use std::error::Error;
+use std::{collections::BTreeMap, error::Error};
+use xr_component_ipc::{AetherPreset, SemanticScene, SemanticWindow};
+pub use xr_component_ipc::{SemanticPointer as Pointer, SemanticTargetKind as TargetKind};
 
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(try_from = "String")]
 pub struct Id(String);
 impl TryFrom<String> for Id {
@@ -21,6 +23,11 @@ impl TryFrom<String> for Id {
         }
     }
 }
+impl Id {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Posture {
@@ -32,23 +39,10 @@ pub enum Posture {
 #[serde(deny_unknown_fields)]
 pub struct Focus {
     pub surface_id: Id,
-    pub app_id: Id,
-    pub title: String,
+    pub app_id: Option<String>,
+    pub title: Option<String>,
     pub focus_epoch: u64,
-    pub has_app_ctl: bool,
-}
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Pointer {
-    Left,
-    Right,
-    Gaze,
-}
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum TargetKind {
-    Surface,
-    Widget,
+    pub has_app_ctl: Option<bool>,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -62,11 +56,53 @@ pub struct Target {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Deixis {
-    pub aether_theme: Id,
+    pub aether_theme: Option<Id>,
     pub active_workspace: Id,
     pub focused_target: Option<Focus>,
+    #[serde(default)]
+    pub windows: Vec<SemanticWindow>,
     pub ray_targets: Vec<Target>,
-    pub posture_state: Posture,
+    pub posture_state: Option<Posture>,
+    pub horizontal_fov_deg: Option<f64>,
+}
+
+impl TryFrom<SemanticScene> for Deixis {
+    type Error = &'static str;
+
+    fn try_from(scene: SemanticScene) -> Result<Self, Self::Error> {
+        Ok(Self {
+            aether_theme: scene.aether_theme.map(Id::try_from).transpose()?,
+            active_workspace: scene.active_workspace.to_string().try_into()?,
+            focused_target: scene
+                .focused_target
+                .map(|focused| -> Result<_, Self::Error> {
+                    Ok(Focus {
+                        surface_id: focused.surface_id.try_into()?,
+                        app_id: focused.app_id,
+                        title: focused.title,
+                        focus_epoch: focused.focus_epoch,
+                        has_app_ctl: None,
+                    })
+                })
+                .transpose()?,
+            windows: scene.windows,
+            ray_targets: scene
+                .ray_targets
+                .into_iter()
+                .map(|hit| -> Result<_, Self::Error> {
+                    Ok(Target {
+                        pointer_id: hit.pointer_id,
+                        target_kind: hit.target_kind,
+                        id: hit.id.try_into()?,
+                        local_px: hit.local_px,
+                        distance_m: f64::from(hit.distance_m),
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            posture_state: None,
+            horizontal_fov_deg: scene.horizontal_fov_deg.map(f64::from),
+        })
+    }
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,6 +119,7 @@ struct Intent {
     targets: Vec<Id>,
     pitch_deg: f64,
     distance_m: f64,
+    aether_preset: Option<AetherPreset>,
 }
 #[derive(Debug, Serialize)]
 pub struct Placement {
@@ -171,6 +208,7 @@ pub enum Size {
 pub enum Widget {
     Label { text: String },
     Button { label: String, hit_deg: f64 },
+    StatusChip { binding: Id },
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -179,6 +217,33 @@ pub struct Card {
     pub material: Material,
     pub size_preset: Size,
     pub widgets: Vec<Widget>,
+    #[serde(default)]
+    pub data_model: BTreeMap<Id, String>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataModelDelta {
+    pub surface_id: Id,
+    pub patch: Vec<ModelPatch>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ModelPatch {
+    Replace { path: String, value: String },
+}
+
+impl ModelPatch {
+    pub fn replacement(&self) -> Result<(Id, &str), &'static str> {
+        let Self::Replace { path, value } = self;
+        let key = path
+            .strip_prefix("/data_model/")
+            .ok_or("patch must target /data_model/<key>")?;
+        if value.len() > 256 || value.chars().any(char::is_control) {
+            return Err("status text must be a single line of at most 256 UTF-8 bytes");
+        }
+        Ok((key.to_owned().try_into()?, value))
+    }
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -212,6 +277,8 @@ enum Message {
     LayoutIntent(Intent),
     #[serde(rename = "AG_XRUI_SURFACE_UPSERT")]
     SurfaceUpsert(Card),
+    #[serde(rename = "AG_XRUI_DATA_MODEL_DELTA")]
+    DataModelDelta(DataModelDelta),
     #[serde(rename = "AG_XRUI_THEME_SYNTHESIZE")]
     ThemeSynthesize(theme::Theme),
     #[serde(rename = "AG_XRUI_PREVIEW_GHOST")]
@@ -231,7 +298,12 @@ pub enum Channel {
 pub enum Command {
     Deixis(Deixis),
     Layout(Vec<Placement>),
+    LayoutWithAether {
+        placements: Vec<Placement>,
+        preset: AetherPreset,
+    },
     Card(Card),
+    DataModelDelta(DataModelDelta),
     Theme {
         block: theme::AetherUniformBlock,
         name: String,
@@ -243,6 +315,14 @@ pub enum Command {
 }
 
 pub fn compile(input: &[u8], source: Channel, fov: FieldOfView) -> Result<Command, Box<dyn Error>> {
+    compile_for_view(input, source, || Ok(fov))
+}
+
+pub fn compile_for_view(
+    input: &[u8],
+    source: Channel,
+    view: impl FnOnce() -> Result<FieldOfView, Box<dyn Error>>,
+) -> Result<Command, Box<dyn Error>> {
     let msg = serde_json::from_slice(input)?;
     Ok(match (source, msg) {
         (Channel::SceneTap, Message::DeixisFrame(d)) => {
@@ -262,8 +342,20 @@ pub fn compile(input: &[u8], source: Channel, fov: FieldOfView) -> Result<Comman
         (Channel::SceneTap, _) | (_, Message::DeixisFrame(_)) => {
             return Err("event on wrong transport direction".into())
         }
-        (_, Message::LayoutIntent(i)) => Command::Layout(i.solve(fov)?),
-        (_, Message::PreviewGhost(i)) => Command::Ghost(i.solve(fov)?),
+        (_, Message::LayoutIntent(i)) => {
+            let preset = i.aether_preset;
+            let placements = i.solve(view()?)?;
+            match preset {
+                Some(preset) => Command::LayoutWithAether { placements, preset },
+                None => Command::Layout(placements),
+            }
+        }
+        (_, Message::PreviewGhost(i)) => {
+            if i.aether_preset.is_some() {
+                return Err("a ghost preview cannot change the Aether preset".into());
+            }
+            Command::Ghost(i.solve(view()?)?)
+        }
         (_, Message::SurfaceUpsert(c)) => {
             let mut buttons = 0;
             for w in &c.widgets {
@@ -273,11 +365,32 @@ pub fn compile(input: &[u8], source: Channel, fov: FieldOfView) -> Result<Comman
                     }
                     buttons += 1;
                 }
+                if let Widget::StatusChip { binding } = w {
+                    if !c.data_model.contains_key(binding) {
+                        return Err("status chip binding is missing from data_model".into());
+                    }
+                }
             }
             if c.widgets.is_empty() || buttons > 2 {
                 return Err("card requires content and at most two buttons".into());
             }
+            if c.data_model.len() > 16
+                || c.data_model
+                    .values()
+                    .any(|value| value.len() > 256 || value.chars().any(char::is_control))
+            {
+                return Err("status data model exceeds size or text bounds".into());
+            }
             Command::Card(c)
+        }
+        (_, Message::DataModelDelta(delta)) => {
+            if delta.patch.is_empty() || delta.patch.len() > 16 {
+                return Err("data model requires between 1 and 16 replacements".into());
+            }
+            for patch in &delta.patch {
+                patch.replacement()?;
+            }
+            Command::DataModelDelta(delta)
         }
         (_, Message::ThemeSynthesize(t)) => {
             let block = t.compile()?;

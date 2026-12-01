@@ -4,6 +4,9 @@ use scene_contract::FieldOfView;
 use serde::Serialize;
 use std::io::{self, BufRead, Read, Write};
 
+mod runtime;
+pub use runtime::{run_agent, run_scene};
+
 const MAX_RECORD: usize = 64 * 1024;
 
 #[derive(Serialize)]
@@ -11,6 +14,7 @@ const MAX_RECORD: usize = 64 * 1024;
 enum Rejection {
     InvalidMessage,
     ConstraintViolation,
+    OperationRejected,
 }
 
 #[derive(Serialize)]
@@ -24,6 +28,8 @@ fn changed(last: &Deixis, now: &Deixis) -> bool {
     last.focused_target != now.focused_target
         || last.aether_theme != now.aether_theme
         || last.active_workspace != now.active_workspace
+        || last.windows != now.windows
+        || last.horizontal_fov_deg != now.horizontal_fov_deg
         || last.posture_state != now.posture_state
         || last.ray_targets.len() != now.ray_targets.len()
         || now.ray_targets.iter().any(|hit| {
@@ -55,22 +61,7 @@ pub fn serve(
 ) -> io::Result<()> {
     let mut record = Vec::new();
     let mut published = None;
-    loop {
-        record.clear();
-        if input
-            .by_ref()
-            .take(MAX_RECORD as u64 + 1)
-            .read_until(b'\n', &mut record)?
-            == 0
-        {
-            return Ok(());
-        }
-        if record.len() > MAX_RECORD {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "AG-XRUI record exceeds 64 KiB",
-            ));
-        }
+    while read_record(&mut input, &mut record)? {
         match compile(&record, source, fov) {
             Ok(command) => {
                 if let Command::Deixis(frame) = &command {
@@ -101,4 +92,20 @@ pub fn serve(
         output.write_all(b"\n")?;
         output.flush()?;
     }
+    Ok(())
+}
+
+fn read_record(input: &mut impl BufRead, record: &mut Vec<u8>) -> io::Result<bool> {
+    record.clear();
+    let read = input
+        .by_ref()
+        .take(MAX_RECORD as u64 + 1)
+        .read_until(b'\n', record)?;
+    if read > MAX_RECORD {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "AG-XRUI record exceeds 64 KiB",
+        ));
+    }
+    Ok(read != 0)
 }

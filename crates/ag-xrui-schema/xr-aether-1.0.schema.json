@@ -23,57 +23,8 @@
       ],
       "minItems": 3,
       "maxItems": 3
-    }
-  },
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "schema",
-    "name",
-    "sky_field",
-    "glass_optics"
-  ],
-  "properties": {
-    "schema": {
-      "const": "xr-aether/1.0"
     },
-    "name": {
-      "type": "string",
-      "pattern": "\\S"
-    },
-    "sky_field": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "zenith",
-        "horizon",
-        "ground",
-        "sun_altitude_deg",
-        "sun_azimuth_deg"
-      ],
-      "properties": {
-        "zenith": {
-          "$ref": "#/$defs/oklch"
-        },
-        "horizon": {
-          "$ref": "#/$defs/oklch"
-        },
-        "ground": {
-          "$ref": "#/$defs/oklch"
-        },
-        "sun_altitude_deg": {
-          "type": "number",
-          "minimum": -90,
-          "maximum": 90
-        },
-        "sun_azimuth_deg": {
-          "type": "number",
-          "minimum": 0,
-          "exclusiveMaximum": 360
-        }
-      }
-    },
-    "glass_optics": {
+    "glassOptics": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -99,16 +50,225 @@
         }
       }
     },
-    "persist_as": {
-      "anyOf": [
+    "generatedTheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "name",
+        "sky_field",
+        "glass_optics"
+      ],
+      "properties": {
+        "schema": {
+          "const": "xr-aether/1.0"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sky_field": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "zenith",
+            "horizon",
+            "ground",
+            "sun_altitude_deg",
+            "sun_azimuth_deg"
+          ],
+          "properties": {
+            "zenith": {
+              "$ref": "#/$defs/oklch"
+            },
+            "horizon": {
+              "$ref": "#/$defs/oklch"
+            },
+            "ground": {
+              "$ref": "#/$defs/oklch"
+            },
+            "sun_altitude_deg": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "sun_azimuth_deg": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 360
+            }
+          }
+        },
+        "glass_optics": {
+          "$ref": "#/$defs/glassOptics"
+        },
+        "persist_as": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "png": {
+      "type": "object",
+      "required": [
+        "file",
+        "width",
+        "height",
+        "colour_space",
+        "sha256"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^[^/\\\\\\x00]+\\.png$"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "colour_space": {
+          "const": "srgb"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "panorama": {
+      "allOf": [
         {
+          "$ref": "#/$defs/png"
+        }
+      ],
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "equirectangular"
+        },
+        "width": {
+          "const": 4096
+        },
+        "height": {
+          "const": 2048
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "opticalBlend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "passthrough",
+            "additive"
+          ]
+        }
+      }
+    },
+    "cover": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/png"
+        }
+      ],
+      "properties": {
+        "width": {
+          "const": 512
+        },
+        "height": {
+          "const": 288
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "appBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color_scheme"
+      ],
+      "properties": {
+        "color_scheme": {
+          "enum": [
+            "prefer-light",
+            "prefer-dark"
+          ]
+        },
+        "exposure_adaptive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "packagedTheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "sky_field",
+        "glass_optics",
+        "app_bridge",
+        "cover"
+      ],
+      "properties": {
+        "schema": {
+          "const": "xr-aether/1.0"
+        },
+        "id": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$"
         },
-        {
-          "type": "null"
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sky_field": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/panorama"
+            },
+            {
+              "$ref": "#/$defs/opticalBlend"
+            }
+          ]
+        },
+        "glass_optics": {
+          "$ref": "#/$defs/glassOptics"
+        },
+        "app_bridge": {
+          "$ref": "#/$defs/appBridge"
+        },
+        "cover": {
+          "$ref": "#/$defs/cover"
         }
-      ]
+      }
     }
-  }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/generatedTheme"
+    },
+    {
+      "$ref": "#/$defs/packagedTheme"
+    }
+  ]
 }

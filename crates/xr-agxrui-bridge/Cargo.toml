@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 ag-xrui-schema = { path = "../ag-xrui-schema" }
+anyhow = "1"
 scene-contract = { path = "../scene-contract" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+xr-component-ipc = { path = "../../../xr-protocols/component-ipc" }
+xr-protocols = { path = "../../../xr-protocols/protocols" }

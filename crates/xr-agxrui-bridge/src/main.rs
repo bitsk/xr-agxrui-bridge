@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use ag_xrui_schema::Channel;
-use scene_contract::FieldOfView;
+use anyhow::{bail, Context, Result};
+use std::{io, path::PathBuf};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1);
-    let source = match args.next().as_deref() {
-        Some("agent") => Channel::Agent,
-        Some("scene") => Channel::SceneTap,
-        _ => return Err("expected input direction: agent or scene".into()),
+fn main() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next().context("expected agent or scene")?;
+    let socket = match args.next() {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(
+            std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR unavailable")?,
+        )
+        .join("xr-desktop/shell.sock"),
     };
-    let fov = FieldOfView::degrees(
-        args.next()
-            .ok_or("missing horizontal FOV in degrees")?
-            .parse()?,
-    )?;
     if args.next().is_some() {
-        return Err("unexpected argument".into());
+        bail!("usage: xr-agxrui-bridge <agent|scene> [desktop-socket]");
     }
-    xr_agxrui_bridge::serve(
-        std::io::stdin().lock(),
-        std::io::stdout().lock(),
-        source,
-        fov,
-    )?;
-    Ok(())
+    if mode == "agent" {
+        xr_agxrui_bridge::run_agent(&socket, io::stdin().lock(), io::stdout().lock())
+    } else if mode == "scene" {
+        xr_agxrui_bridge::run_scene(&socket, io::stdout().lock())
+    } else {
+        bail!("usage: xr-agxrui-bridge <agent|scene> [desktop-socket]");
+    }
 }

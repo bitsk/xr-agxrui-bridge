@@ -1,4 +1,8 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::{fs::File, io, path::Path};
+use xr_component_ipc::contrast::{apca, luminance};
+use xr_component_ipc::AetherColorScheme;
+pub use xr_component_ipc::AetherUniformBlock;
 
 #[derive(Debug, Deserialize)]
 pub enum ThemeVersion {
@@ -32,6 +36,80 @@ struct Glass {
     foreground: Color,
     accent: Color,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackagedTheme {
+    pub schema: ThemeVersion,
+    pub id: super::Id,
+    pub name: String,
+    pub sky_field: PackagedSkyField,
+    glass_optics: Glass,
+    pub app_bridge: AppBridge,
+    pub cover: PackagedImage,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PackagedSkyField {
+    Equirectangular(PackagedImage),
+    Passthrough,
+    Additive,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackagedImage {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    pub colour_space: ColourSpace,
+    pub sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColourSpace {
+    Srgb,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppBridge {
+    pub color_scheme: PortalColorScheme,
+    #[serde(default)]
+    pub exposure_adaptive: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortalColorScheme {
+    PreferLight,
+    PreferDark,
+}
+
+impl AppBridge {
+    pub fn fixed_color_scheme(&self) -> Option<AetherColorScheme> {
+        if self.exposure_adaptive {
+            return None;
+        }
+        Some(match self.color_scheme {
+            PortalColorScheme::PreferLight => AetherColorScheme::Light,
+            PortalColorScheme::PreferDark => AetherColorScheme::Dark,
+        })
+    }
+}
+
+/// The renderable material of a packaged panorama or optical blend mode.
+#[derive(Debug, Serialize)]
+pub struct CompiledGlass {
+    pub glass: [f32; 4],
+    pub foreground: [f32; 4],
+    pub accent: [f32; 4],
+    pub foreground_min_lc: f64,
+    pub accent_min_lc: f64,
+    pub inner_shadow_attenuation: f32,
+}
 /// Agent colours are OKLCH. Bound chroma at authoring time; gamut map to display RGB.
 #[derive(Debug, Deserialize, Copy, Clone)]
 struct Color([f32; 3]);
@@ -58,65 +136,19 @@ fn linear_rgb(light: f32, chroma: f32, hue: f32) -> [f32; 3] {
     .map(|x| x.clamp(0.0, 1.0))
 }
 
-fn luminance(rgb: [f32; 3]) -> f64 {
-    let [r, g, b] = rgb.map(|linear| {
-        let x = f64::from(linear);
-        let srgb = if x <= 0.0031308 {
-            12.92 * x
-        } else {
-            1.055 * x.powf(1.0 / 2.4) - 0.055
-        };
-        srgb.powf(2.4)
-    });
-    0.2126729 * r + 0.7151522 * g + 0.0721750 * b
-}
-/// Signed APCA 0.0.98G (SA98G); negative values mean light text on a dark surface.
-fn apca(text: f64, background: f64) -> f64 {
-    let soften = |y: f64| y + (0.022 - y).max(0.0).powf(1.414);
-    let (t, b) = (soften(text), soften(background));
-    if (t - b).abs() < 0.0005 {
-        return 0.0;
-    }
-    if b > t {
-        let s = 1.14 * (b.powf(0.56) - t.powf(0.57));
-        if s < 0.1 {
-            0.0
-        } else {
-            100.0 * (s - 0.027)
-        }
-    } else {
-        let s = 1.14 * (b.powf(0.65) - t.powf(0.62));
-        if s > -0.1 {
-            0.0
-        } else {
-            100.0 * (s + 0.027)
-        }
-    }
-}
-/// Linear RGB, std140 vec4 lanes. The sky interpolates the three stops in linear
-/// light. The solar angles orient the gradient; there is no additive sun hotspot.
-#[repr(C, align(16))]
-#[derive(Debug, serde::Serialize)]
-pub struct AetherUniformBlock {
-    pub sky: [[f32; 4]; 3],
-    pub glass: [f32; 4],
-    pub foreground: [f32; 4],
-    pub accent: [f32; 4],
-    /// Sun altitude, azimuth, single edge reflectance, inner shadow attenuation.
-    pub optics: [f32; 4],
-}
 fn lane([r, g, b]: [f32; 3], a: f32) -> [f32; 4] {
     [r, g, b, a]
 }
 
-fn readable(color: Color, bounds: [f64; 2]) -> Result<[f32; 3], &'static str> {
+fn readable(color: Color, bounds: [f64; 2]) -> Result<([f32; 3], f64), &'static str> {
     let requested = color.linear()?;
-    let passes = |rgb| {
+    let min_lc = |rgb| {
         let y = luminance(rgb);
-        apca(y, bounds[0]) >= 75.0 || apca(y, bounds[1]) <= -75.0
+        apca(y, bounds[0]).max(-apca(y, bounds[1]))
     };
-    if passes(requested) {
-        return Ok(requested);
+    let requested_lc = min_lc(requested);
+    if requested_lc >= 75.0 {
+        return Ok((requested, requested_lc));
     }
     let [l, c, h] = color.0;
     // Find the smallest lightness change at fixed hue/chroma on the quantized ramp.
@@ -124,12 +156,97 @@ fn readable(color: Color, bounds: [f64; 2]) -> Result<[f32; 3], &'static str> {
         .map(|i| i as f32 / 256.0)
         .filter_map(|v| {
             let rgb = linear_rgb(v, c, h);
-            passes(rgb).then_some(((v - l).abs(), rgb))
+            let lc = min_lc(rgb);
+            (lc >= 75.0).then_some(((v - l).abs(), rgb, lc))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, rgb)| rgb)
+        .map(|(_, rgb, lc)| (rgb, lc))
         .ok_or("no foreground at this hue/chroma clears APCA 75 across the glass")
 }
+
+impl Glass {
+    fn compile(&self, sky_bounds: [[f32; 3]; 2]) -> Result<CompiledGlass, &'static str> {
+        if !(0.0..=1.0).contains(&self.alpha) {
+            return Err("glass alpha is outside 0..1");
+        }
+        let tint = self.tint.linear()?;
+        // The sky's channel extrema bound every texel, bilinear/mipmap sample,
+        // and linear-light mix. APCA luminance is monotone in each channel.
+        let bounds = sky_bounds.map(|sky| {
+            luminance(std::array::from_fn(|i| {
+                tint[i] * self.alpha + sky[i] * (1.0 - self.alpha)
+            }))
+        });
+        let (foreground, foreground_min_lc) = readable(self.foreground, bounds)?;
+        let (accent, accent_min_lc) = readable(self.accent, bounds)?;
+        Ok(CompiledGlass {
+            glass: lane(tint, self.alpha),
+            foreground: lane(foreground, 1.0),
+            accent: lane(accent, 1.0),
+            foreground_min_lc,
+            accent_min_lc,
+            inner_shadow_attenuation: 0.0,
+        })
+    }
+}
+
+impl PackagedImage {
+    fn validate(&self, size: [u32; 2]) -> Result<(), &'static str> {
+        if [self.width, self.height] != size
+            || !self.file.ends_with(".png")
+            || self.file.contains(['/', '\\', '\0'])
+            || self.sha256.len() != 64
+            || !self
+                .sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err("invalid packaged PNG path, dimensions, or SHA-256");
+        }
+        Ok(())
+    }
+}
+
+impl PackagedTheme {
+    /// The panoramic envelope comes from scanning the actual PNG in linear
+    /// light. Optical modes have a fixed received or emitted RGB domain.
+    pub fn compile(&self, panorama: Option<[[f32; 3]; 2]>) -> Result<CompiledGlass, &'static str> {
+        if self.name.trim().is_empty() {
+            return Err("invalid packaged theme name");
+        }
+        self.cover.validate([512, 288])?;
+        let bounds = match (&self.sky_field, panorama) {
+            (PackagedSkyField::Equirectangular(texture), Some([low, high])) => {
+                texture.validate([4096, 2048])?;
+                if low
+                    .into_iter()
+                    .zip(high)
+                    .any(|(lo, hi)| !(0.0..=hi).contains(&lo) || !(0.0..=1.0).contains(&hi))
+                {
+                    return Err("expected an ordered linear RGB envelope within 0..1");
+                }
+                [low, high]
+            }
+            (PackagedSkyField::Passthrough, None) => [[0.0; 3], [1.0; 3]],
+            (PackagedSkyField::Additive, None) => [[0.0; 3]; 2],
+            _ => return Err("only panoramas require a linear RGB texture envelope"),
+        };
+        self.glass_optics.compile(bounds)
+    }
+}
+
+/// Read and compile an installed descriptor outside the compositor frame loop.
+pub fn compile_installed_theme(
+    path: &Path,
+    panorama: Option<[[f32; 3]; 2]>,
+) -> io::Result<(PackagedTheme, CompiledGlass)> {
+    let theme: PackagedTheme = serde_json::from_reader(io::BufReader::new(File::open(path)?))?;
+    let material = theme
+        .compile(panorama)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok((theme, material))
+}
+
 impl Theme {
     pub fn compile(&self) -> Result<AetherUniformBlock, &'static str> {
         let sky = &self.sky_field;
@@ -137,31 +254,29 @@ impl Theme {
         if self.name.trim().is_empty()
             || !(-90.0..=90.0).contains(&sky.sun_altitude_deg)
             || !(0.0..360.0).contains(&sky.sun_azimuth_deg)
-            || !(0.0..=1.0).contains(&g.alpha)
         {
-            return Err("invalid theme name, solar angle or glass alpha");
+            return Err("invalid theme name or solar angle");
         }
         let stops = [
             sky.zenith.linear()?,
             sky.horizon.linear()?,
             sky.ground.linear()?,
         ];
-        let tint = g.tint.linear()?;
-        // Every linear-light sky mix lies in this RGB box. APCA luminance is
-        // channel-monotone, so both polarity tests bound even intermediate rays.
         let extremum = |op: fn(f32, f32) -> f32| {
-            std::array::from_fn(|i| {
-                let sky = op(op(stops[0][i], stops[1][i]), stops[2][i]);
-                tint[i] * g.alpha + sky * (1.0 - g.alpha)
-            })
+            std::array::from_fn(|i| op(op(stops[0][i], stops[1][i]), stops[2][i]))
         };
-        let bounds = [luminance(extremum(f32::min)), luminance(extremum(f32::max))];
+        let glass = g.compile([extremum(f32::min), extremum(f32::max)])?;
         Ok(AetherUniformBlock {
             sky: stops.map(|rgb| lane(rgb, 1.0)),
-            glass: lane(tint, g.alpha),
-            foreground: lane(readable(g.foreground, bounds)?, 1.0),
-            accent: lane(readable(g.accent, bounds)?, 1.0),
-            optics: [sky.sun_altitude_deg, sky.sun_azimuth_deg, 0.32, 0.0],
+            glass: glass.glass,
+            foreground: glass.foreground,
+            accent: glass.accent,
+            optics: [
+                sky.sun_altitude_deg,
+                sky.sun_azimuth_deg,
+                0.32,
+                glass.inner_shadow_attenuation,
+            ],
         })
     }
 }
