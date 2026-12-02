@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+
+CARGO_TARGET_DIR ?= $(CURDIR)/target
+export CARGO_TARGET_DIR
+export RUSTFLAGS := $(RUSTFLAGS) --remap-path-prefix=$(abspath $(CURDIR)/..)=/usr/src/lumen
+
+%:
+	dh $@ --buildsystem=none
+
+override_dh_auto_build:
+	cargo $(if $(XR_CARGO_CONFIG),--config $(XR_CARGO_CONFIG)) build --release --locked --offline -p xr-agxrui-bridge --bin xr-agxrui-bridge $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
+
+override_dh_auto_install:
+	install -D -m755 $(CARGO_TARGET_DIR)/$(if $(XR_CARGO_TARGET),$(XR_CARGO_TARGET)/)release/xr-agxrui-bridge debian/xr-agxrui-bridge/usr/bin/xr-agxrui-bridge

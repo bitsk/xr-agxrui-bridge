@@ -1,0 +1,15 @@
+Source: xr-agxrui-bridge
+Section: rust
+Priority: optional
+Maintainer: openKylin XR SIG <xr@lists.openkylin.top>
+Build-Depends: debhelper-compat (= 13), cargo, rustc
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: xr-agxrui-bridge
+Section: utils
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: local agent bridge for the Lumen spatial desktop
+ Connects a cognitive client to the typed desktop protocol and verified
+ semantic snapshots over local file descriptors.
