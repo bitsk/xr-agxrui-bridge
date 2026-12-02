@@ -234,7 +234,7 @@ fn dispatch(client: &mut Client, command: Command, output: &mut impl Write) -> R
 pub fn run_agent(socket: &Path, input: impl Read + AsFd, mut output: impl Write) -> Result<()> {
     let mut client = Client::connect_capabilities(
         socket,
-        "a2xrui-agent",
+        &format!("a2xrui-agent-{}", std::process::id()),
         Role::CognitiveAgent,
         &[
             "core.v1",
