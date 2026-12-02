@@ -323,7 +323,7 @@ pub fn run_agent(socket: &Path, input: impl Read + AsFd, mut output: impl Write)
 pub fn run_scene(socket: &Path, mut output: impl Write) -> Result<()> {
     let mut client = Client::connect_capabilities(
         socket,
-        "a2xrui-semantic-tap",
+        &format!("a2xrui-semantic-tap-{}", std::process::id()),
         Role::CognitiveAgent,
         &["core.v1", "scene.semantic-tap.v1"],
         &[],
