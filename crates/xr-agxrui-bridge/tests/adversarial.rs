@@ -40,7 +40,7 @@ fn bounded_agent_inputs_cannot_escape_layout_theme_or_confirmation_constraints()
             ),
             5 => frame(
                 "SURFACE_UPSERT",
-                json!({"surface_id":id,"material":format!("../{seed}/style"),"size_preset":"setting_card","widgets":[{"kind":"label","text":"test"}]}),
+                json!({"surface_id":id,"material":format!("../{seed}/style"),"size_preset":"action_sheet","widgets":[{"kind":"label","text":"test"}]}),
             ),
             6 => frame("UNDO", json!({"script":id})),
             7 => String::from_utf8(frame("PREVIEW_GHOST", intent))

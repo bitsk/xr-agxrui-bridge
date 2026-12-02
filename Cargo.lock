@@ -124,6 +124,7 @@ version = "1.0.0"
 dependencies = [
  "ag-xrui-schema",
  "anyhow",
+ "libc",
  "scene-contract",
  "serde",
  "serde_json",

@@ -2,32 +2,13 @@
 pub mod theme;
 use scene_contract::{cockpit, FieldOfView, Layout, Pose, Slot};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, error::Error};
+use std::error::Error;
 use xr_component_ipc::{AetherPreset, SemanticScene, SemanticWindow};
+pub use xr_component_ipc::{
+    CognitiveWidgetSurface as Card, WidgetDelta as DataModelDelta, WidgetId as Id,
+};
 pub use xr_component_ipc::{SemanticPointer as Pointer, SemanticTargetKind as TargetKind};
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(try_from = "String")]
-pub struct Id(String);
-impl TryFrom<String> for Id {
-    type Error = &'static str;
-    fn try_from(s: String) -> Result<Self, Self::Error> {
-        if s.starts_with(|c: char| c.is_ascii_alphanumeric())
-            && s.len() <= 96
-            && s.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-        {
-            Ok(Self(s))
-        } else {
-            Err("invalid registered identifier")
-        }
-    }
-}
-impl Id {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Posture {
@@ -193,59 +174,6 @@ impl Intent {
     }
 }
 #[derive(Debug, Deserialize, Serialize)]
-pub enum Material {
-    #[serde(rename = "lumen.mist_card")]
-    MistCard,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Size {
-    CompactPill,
-    SettingCard,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Widget {
-    Label { text: String },
-    Button { label: String, hit_deg: f64 },
-    StatusChip { binding: Id },
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Card {
-    pub surface_id: Id,
-    pub material: Material,
-    pub size_preset: Size,
-    pub widgets: Vec<Widget>,
-    #[serde(default)]
-    pub data_model: BTreeMap<Id, String>,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DataModelDelta {
-    pub surface_id: Id,
-    pub patch: Vec<ModelPatch>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ModelPatch {
-    Replace { path: String, value: String },
-}
-
-impl ModelPatch {
-    pub fn replacement(&self) -> Result<(Id, &str), &'static str> {
-        let Self::Replace { path, value } = self;
-        let key = path
-            .strip_prefix("/data_model/")
-            .ok_or("patch must target /data_model/<key>")?;
-        if value.len() > 256 || value.chars().any(char::is_control) {
-            return Err("status text must be a single line of at most 256 UTF-8 bytes");
-        }
-        Ok((key.to_owned().try_into()?, value))
-    }
-}
-#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SensitiveAction {
     Snapshot,
@@ -357,39 +285,11 @@ pub fn compile_for_view(
             Command::Ghost(i.solve(view()?)?)
         }
         (_, Message::SurfaceUpsert(c)) => {
-            let mut buttons = 0;
-            for w in &c.widgets {
-                if let Widget::Button { hit_deg, .. } = w {
-                    if *hit_deg < 2.2 {
-                        return Err("button hit angle below 2.2 degrees".into());
-                    }
-                    buttons += 1;
-                }
-                if let Widget::StatusChip { binding } = w {
-                    if !c.data_model.contains_key(binding) {
-                        return Err("status chip binding is missing from data_model".into());
-                    }
-                }
-            }
-            if c.widgets.is_empty() || buttons > 2 {
-                return Err("card requires content and at most two buttons".into());
-            }
-            if c.data_model.len() > 16
-                || c.data_model
-                    .values()
-                    .any(|value| value.len() > 256 || value.chars().any(char::is_control))
-            {
-                return Err("status data model exceeds size or text bounds".into());
-            }
+            c.validate()?;
             Command::Card(c)
         }
         (_, Message::DataModelDelta(delta)) => {
-            if delta.patch.is_empty() || delta.patch.len() > 16 {
-                return Err("data model requires between 1 and 16 replacements".into());
-            }
-            for patch in &delta.patch {
-                patch.replacement()?;
-            }
+            delta.validate()?;
             Command::DataModelDelta(delta)
         }
         (_, Message::ThemeSynthesize(t)) => {

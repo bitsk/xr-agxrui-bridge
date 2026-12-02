@@ -62,7 +62,7 @@ fn gate_and_tap_messages_have_no_agent_confirmation_route() {
 
 #[test]
 fn card_blocks_small_buttons_unregistered_material_and_code() {
-    let card = json!({"surface_id":"settings","material":"lumen.mist_card","size_preset":"setting_card","widgets":[{"kind":"button","label":"Apply","hit_deg":2.2}]});
+    let card = json!({"surface_id":"settings","material":"lumen.mist_card","size_preset":"action_sheet","widgets":[{"kind":"spatial_button","label":"Apply","action":"apply","hit_deg":2.2}]});
     assert!(matches!(
         decode("SURFACE_UPSERT", card.clone(), Channel::Agent),
         Ok(Command::Card(_))
@@ -71,7 +71,7 @@ fn card_blocks_small_buttons_unregistered_material_and_code() {
         ("material", json!("../custom")),
         (
             "widgets",
-            json!([{"kind":"button","label":"Apply","hit_deg":2.19}]),
+            json!([{"kind":"spatial_button","label":"Apply","action":"apply","hit_deg":2.19}]),
         ),
         ("script", json!("code")),
     ] {
@@ -120,4 +120,40 @@ fn very_narrow_cockpit_retains_rotation_order_and_displays_one_target() {
         [true, false, false]
     );
     assert!(slots.iter().all(|s| s.pose.spherical() == [0., 0., 1.5]));
+}
+
+#[test]
+fn declared_numeric_and_boolean_bindings_cannot_change_type_or_range() {
+    let Command::Card(mut card) = decode(
+        "SURFACE_UPSERT",
+        json!({"surface_id":"controls","material":"lumen.mist_card","size_preset":"glance_card",
+            "widgets":[
+                {"kind":"precision_slider","label":"Volume","binding":"volume","action":"volume","min":0,"max":100,"step":5,"hit_deg":2.2},
+                {"kind":"toggle_pill","label":"Mute","binding":"mute","action":"mute","hit_deg":2.2}
+            ],"data_model":{"volume":20,"mute":false}}),
+        Channel::Agent,
+    ).unwrap() else { panic!("expected card") };
+    for value in [json!("40"), json!(101), json!(-1)] {
+        let original = card.clone();
+        let Command::DataModelDelta(delta) = decode(
+            "DATA_MODEL_DELTA",
+            json!({"surface_id":"controls","patch":[
+                {"op":"replace","path":"/data_model/mute","value":true},
+                {"op":"replace","path":"/data_model/volume","value":value}
+            ]}),
+            Channel::Agent,
+        )
+        .unwrap() else {
+            panic!("expected delta")
+        };
+        assert!(card.apply_delta(delta).is_err());
+        assert_eq!(card, original);
+    }
+    assert!(decode(
+        "SURFACE_UPSERT",
+        json!({"surface_id":"approval","container":"trusted_gate_card","material":"lumen.mist_card",
+            "size_preset":"compact_pill","widgets":[{"kind":"label","text":"Confirm"}]}),
+        Channel::Agent,
+    )
+    .is_err());
 }

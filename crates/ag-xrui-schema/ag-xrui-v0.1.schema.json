@@ -295,33 +295,115 @@
               "$ref": "#/$defs/id"
             },
             "material": {
-              "const": "lumen.mist_card"
+              "enum": [
+                "lumen.mist_card",
+                "lumen.ghost_wireframe"
+              ]
             },
             "size_preset": {
               "enum": [
                 "compact_pill",
-                "setting_card"
+                "glance_card",
+                "action_sheet",
+                "inspector_panel"
               ]
             },
-            "data_model": {
-              "type": "object",
-              "maxProperties": 16,
-              "propertyNames": {"$ref": "#/$defs/id"},
-              "additionalProperties": {"type": "string", "maxLength": 256}
+            "container": {
+              "enum": [
+                "orbit_card",
+                "attached_badge",
+                "spatial_toast",
+                "ghost_volume",
+                "radial_quick_ring"
+              ]
+            },
+            "anchor": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "world_orbit"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "window_edge"
+                    },
+                    "target": {
+                      "$ref": "#/$defs/id"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "hand"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "hand_wrist"
+                    },
+                    "hand": {
+                      "enum": [
+                        "left",
+                        "right"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "gaze_toast"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "avatar_aura"
+                    }
+                  }
+                }
+              ]
+            },
+            "ttl_ms": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 250,
+              "maximum": 120000
             },
             "widgets": {
               "type": "array",
               "items": {
                 "oneOf": [
-                  {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["kind", "binding"],
-                    "properties": {
-                      "kind": {"const": "status_chip"},
-                      "binding": {"$ref": "#/$defs/id"}
-                    }
-                  },
                   {
                     "type": "object",
                     "additionalProperties": false,
@@ -334,7 +416,25 @@
                         "const": "label"
                       },
                       "text": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "binding"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "status_chip"
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
                       }
                     }
                   },
@@ -344,35 +444,411 @@
                     "required": [
                       "kind",
                       "label",
+                      "binding",
+                      "min",
+                      "max"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "metric_gauge"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "max": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "before",
+                      "after"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "diff_preview"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "before": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "after": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "binding"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "timeline_step"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "media"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "media_preview"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "media": {
+                        "enum": ["qingkong", "liuxia", "xingye", "lingtou", "jingtou"]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "action",
                       "hit_deg"
                     ],
                     "properties": {
                       "kind": {
-                        "const": "button"
+                        "const": "spatial_button"
                       },
                       "label": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "action": {
+                        "$ref": "#/$defs/id"
                       },
                       "hit_deg": {
                         "type": "number",
-                        "minimum": 2.2
+                        "minimum": 2.2,
+                        "maximum": 20
+                      },
+                      "tone": {
+                        "enum": [
+                          "primary",
+                          "secondary",
+                          "danger"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "action",
+                      "hit_deg",
+                      "binding",
+                      "min",
+                      "max",
+                      "step"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "precision_slider"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "action": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "hit_deg": {
+                        "type": "number",
+                        "minimum": 2.2,
+                        "maximum": 20
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "min": {
+                        "type": "number"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "step": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "action",
+                      "hit_deg",
+                      "binding"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "toggle_pill"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "action": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "hit_deg": {
+                        "type": "number",
+                        "minimum": 2.2,
+                        "maximum": 20
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "action",
+                      "hit_deg",
+                      "binding",
+                      "options"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "option_carousel"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "action": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "hit_deg": {
+                        "type": "number",
+                        "minimum": 2.2,
+                        "maximum": 20
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "options": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 8,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "label",
+                      "action",
+                      "hit_deg",
+                      "binding"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "voice_or_text_input"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "minLength": 1
+                      },
+                      "action": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "hit_deg": {
+                        "type": "number",
+                        "minimum": 2.2,
+                        "maximum": 20
+                      },
+                      "binding": {
+                        "$ref": "#/$defs/id"
                       }
                     }
                   }
                 ]
               },
               "minItems": 1,
-              "contains": {
+              "maxItems": 6
+            },
+            "data_model": {
+              "type": "object",
+              "maxProperties": 16,
+              "propertyNames": {
+                "$ref": "#/$defs/id"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ],
+                "maxLength": 256
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
                 "properties": {
-                  "kind": {
-                    "const": "button"
+                  "size_preset": {
+                    "const": "compact_pill"
                   }
                 }
               },
-              "minContains": 0,
-              "maxContains": 2
+              "then": {
+                "properties": {
+                  "widgets": {
+                    "maxItems": 1
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "size_preset": {
+                    "const": "glance_card"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "widgets": {
+                    "maxItems": 2
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "size_preset": {
+                    "const": "action_sheet"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "widgets": {
+                    "maxItems": 4
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "container"
+                ],
+                "properties": {
+                  "container": {
+                    "const": "attached_badge"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "anchor"
+                ],
+                "properties": {
+                  "anchor": {
+                    "properties": {
+                      "kind": {
+                        "const": "window_edge"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "container"
+                ],
+                "properties": {
+                  "container": {
+                    "const": "ghost_volume"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "material": {
+                    "const": "lumen.ghost_wireframe"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "material": {
+                    "const": "lumen.mist_card"
+                  }
+                }
+              }
             }
-          }
+          ]
         }
       }
     },
@@ -399,7 +875,7 @@
                 "properties": {
                   "op": {"const": "replace"},
                   "path": {"type": "string", "pattern": "^/data_model/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"},
-                  "value": {"type": "string", "maxLength": 256}
+                  "value": {"type": ["string", "number", "boolean"], "maxLength": 256}
                 }
               }
             }
