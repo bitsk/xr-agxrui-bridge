@@ -18,7 +18,19 @@ use xr_component_ipc::{
 };
 use xr_protocols::Role;
 
-fn publish_widget_action(event: &Value, output: &mut impl Write) -> Result<bool> {
+fn publish_agent_event(event: &Value, output: &mut impl Write) -> Result<bool> {
+    if matches!(
+        event["type"].as_str(),
+        Some("TrustedSnapshotApproved" | "TrustedSnapshotCancelled")
+    ) {
+        ensure!(event["request_id"] == "0", "unexpected gate reply");
+        let approved = event["type"] == "TrustedSnapshotApproved";
+        write_record(
+            output,
+            json!({"event":"snapshot_decision","approved":approved}),
+        )?;
+        return Ok(true);
+    }
     if event["type"] != "CognitiveWidgetAction" {
         return Ok(false);
     }
@@ -52,7 +64,7 @@ fn reply(
             "cognitive reply carried file descriptors"
         );
         let event = packet.message;
-        if publish_widget_action(&event, output)? {
+        if publish_agent_event(&event, output)? {
             continue;
         }
         ensure!(
@@ -177,6 +189,34 @@ fn dispatch(client: &mut Client, command: Command, output: &mut impl Write) -> R
             reply(client, &id, "CognitiveWidgetApplied", 5000, output)?;
             return Ok(());
         }
+        Command::Companion(presence) => {
+            use ag_xrui_schema::CompanionIntent;
+            let payload = match presence {
+                CompanionIntent::Deictic { target } => {
+                    let (generation, surface) = target
+                        .as_str()
+                        .strip_prefix("surface-")
+                        .and_then(|id| id.split_once('.'))
+                        .context("invalid semantic target")?;
+                    json!({"state":"deictic","surface_id":surface,"window_server_generation":generation})
+                }
+                other => serde_json::to_value(other)?,
+            };
+            let id = client.send("CompanionPresence", payload, &[])?;
+            reply(client, &id, "CompanionApplied", 5000, output)?;
+            return Ok(());
+        }
+        Command::RequestPhysicalConfirmation(intent)
+            if matches!(intent.action, ag_xrui_schema::SensitiveAction::Snapshot) =>
+        {
+            let id = client.send(
+                "TrustedSnapshotRequest",
+                json!({"surface_id":intent.target}),
+                &[],
+            )?;
+            reply(client, &id, "TrustedSnapshotPending", 5000, output)?;
+            return Ok(());
+        }
         Command::RequestPhysicalConfirmation(_) => {
             bail!("trusted physical confirmation authority is unavailable")
         }
@@ -200,6 +240,8 @@ pub fn run_agent(socket: &Path, input: impl Read + AsFd, mut output: impl Write)
             "core.v1",
             "scene.cognitive-transaction.v1",
             "scene.cognitive-widget.v1",
+            "companion.v1",
+            "trusted-snapshot.v1",
         ],
         &[],
     )?;
@@ -236,7 +278,7 @@ pub fn run_agent(socket: &Path, input: impl Read + AsFd, mut output: impl Write)
                     "widget event carried file descriptors"
                 );
                 ensure!(
-                    publish_widget_action(&packet.message, &mut output)?,
+                    publish_agent_event(&packet.message, &mut output)?,
                     "unexpected unsolicited desktop event"
                 );
             }

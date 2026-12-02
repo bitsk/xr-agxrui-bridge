@@ -168,6 +168,7 @@
                       "minimum": 0,
                       "maximum": 18446744073709551615
                     },
+                    "fullscreen": {"type": "boolean"},
                     "has_app_ctl": {
                       "type": ["boolean", "null"]
                     }
@@ -951,6 +952,69 @@
           }
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "AG_XRUI_COMPANION_PRESENCE"
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "docked"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "working"
+                },
+                "progress_percent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "state",
+                "progress_percent"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "deictic"
+                },
+                "target": {
+                  "$ref": "#/$defs/id"
+                }
+              },
+              "required": [
+                "state",
+                "target"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ]
     },
     {
       "type": "object",

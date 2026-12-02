@@ -19,6 +19,8 @@ pub enum Posture {
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Focus {
+    #[serde(default)]
+    pub fullscreen: bool,
     pub surface_id: Id,
     pub app_id: Option<String>,
     pub title: Option<String>,
@@ -58,6 +60,7 @@ impl TryFrom<SemanticScene> for Deixis {
                 .focused_target
                 .map(|focused| -> Result<_, Self::Error> {
                     Ok(Focus {
+                        fullscreen: focused.fullscreen,
                         surface_id: focused.surface_id.try_into()?,
                         app_id: focused.app_id,
                         title: focused.title,
@@ -191,6 +194,14 @@ pub struct GateRequest {
     pub target: Id,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CompanionIntent {
+    Docked,
+    Working { progress_percent: u8 },
+    Deictic { target: Id },
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",
@@ -209,6 +220,8 @@ enum Message {
     DataModelDelta(DataModelDelta),
     #[serde(rename = "AG_XRUI_THEME_SYNTHESIZE")]
     ThemeSynthesize(theme::Theme),
+    #[serde(rename = "AG_XRUI_COMPANION_PRESENCE")]
+    CompanionPresence(CompanionIntent),
     #[serde(rename = "AG_XRUI_PREVIEW_GHOST")]
     PreviewGhost(Intent),
     #[serde(rename = "AG_XRUI_TRUSTED_GATE")]
@@ -238,6 +251,7 @@ pub enum Command {
         persist_as: Option<Id>,
     },
     Ghost(Vec<Placement>),
+    Companion(CompanionIntent),
     RequestPhysicalConfirmation(GateRequest),
     Undo,
 }
@@ -300,6 +314,12 @@ pub fn compile_for_view(
                 persist_as: t.persist_as,
             }
         }
+        (_, Message::CompanionPresence(CompanionIntent::Working { progress_percent }))
+            if progress_percent > 100 =>
+        {
+            return Err("companion progress exceeds 100 percent".into());
+        }
+        (_, Message::CompanionPresence(presence)) => Command::Companion(presence),
         (_, Message::TrustedGate(g)) => Command::RequestPhysicalConfirmation(g),
         (_, Message::Undo {}) => Command::Undo,
     })
