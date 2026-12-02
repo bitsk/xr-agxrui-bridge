@@ -2,7 +2,7 @@ Source: xr-agxrui-bridge
 Section: rust
 Priority: optional
 Maintainer: openKylin XR SIG <xr@lists.openkylin.top>
-Build-Depends: debhelper-compat (= 13), cargo, rustc
+Build-Depends: debhelper-compat (= 13), cargo, rustc, librust-xr-protocols-dev, librust-xr-component-ipc-dev
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 

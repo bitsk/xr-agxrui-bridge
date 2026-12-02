@@ -1,6 +1,8 @@
 #!/usr/bin/make -f
 
 CARGO_TARGET_DIR ?= $(CURDIR)/target
+SDK_DIR ?= /usr/share/cargo/registry
+BUILD_SRC := $(CURDIR)/debian/build-src
 export CARGO_TARGET_DIR
 export RUSTFLAGS := $(RUSTFLAGS) --remap-path-prefix=$(abspath $(CURDIR)/..)=/usr/src/lumen
 
@@ -8,7 +10,11 @@ export RUSTFLAGS := $(RUSTFLAGS) --remap-path-prefix=$(abspath $(CURDIR)/..)=/us
 	dh $@ --buildsystem=none
 
 override_dh_auto_build:
-	cargo $(if $(XR_CARGO_CONFIG),--config $(XR_CARGO_CONFIG)) build --release --locked --offline -p xr-agxrui-bridge --bin xr-agxrui-bridge $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
+	mkdir -p $(BUILD_SRC)
+	cp -R Cargo.toml Cargo.lock crates $(BUILD_SRC)/
+	sed -i -e 's|../../../xr-protocols/component-ipc|$(SDK_DIR)/xr-component-ipc-1.0.0|g' \
+	       -e 's|../../../xr-protocols/protocols|$(SDK_DIR)/xr-protocols-1.0.0|g' $(BUILD_SRC)/crates/*/Cargo.toml
+	cargo $(if $(XR_CARGO_CONFIG),--config $(XR_CARGO_CONFIG)) build --manifest-path $(BUILD_SRC)/Cargo.toml --release --locked --offline -p xr-agxrui-bridge --bin xr-agxrui-bridge $(if $(XR_CARGO_TARGET),--target $(XR_CARGO_TARGET))
 
 override_dh_auto_install:
 	install -D -m755 $(CARGO_TARGET_DIR)/$(if $(XR_CARGO_TARGET),$(XR_CARGO_TARGET)/)release/xr-agxrui-bridge debian/xr-agxrui-bridge/usr/bin/xr-agxrui-bridge
